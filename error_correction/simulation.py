@@ -81,16 +81,25 @@ class Simulation(Origami):
         return "".join(random.choice("01") for _ in range(length))
 
     @staticmethod
-    def _inject_errors(stream: str, num_errors: int):
+    def _inject_errors(stream: str, num_errors: int, erasure_only: bool = True):
         """
         Flip `num_errors` bits at distinct random positions.
+
+        erasure_only=True  (default): only flip 1→0 (DNA strand-loss / erasure model).
+        erasure_only=False           : random flip in either direction.
 
         Returns (corrupted_stream, sorted_list_of_positions).
         """
         bits = list(stream)
-        positions = random.sample(range(len(bits)), min(num_errors, len(bits)))
-        for p in positions:
-            bits[p] = "1" if bits[p] == "0" else "0"
+        if erasure_only:
+            one_positions = [i for i, b in enumerate(bits) if b == "1"]
+            positions = random.sample(one_positions, min(num_errors, len(one_positions)))
+            for p in positions:
+                bits[p] = "0"
+        else:
+            positions = random.sample(range(len(bits)), min(num_errors, len(bits)))
+            for p in positions:
+                bits[p] = "1" if bits[p] == "0" else "0"
         return "".join(bits), sorted(positions)
 
     # ------------------------------------------------------------------
@@ -107,6 +116,7 @@ class Simulation(Origami):
         maximum_number_of_error: int = 5,
         false_positive: int = 0,
         suppress_print: bool = True,
+        erasure_only: bool = True,
     ) -> None:
         """
         Run the simulation and write results to `output_csv`.
@@ -132,6 +142,9 @@ class Simulation(Origami):
             False-positive tolerance passed to the decoder.
         suppress_print : bool
             Silence internal print() calls during bulk simulation.
+        erasure_only : bool
+            If True (default), only inject 1→0 bit flips (DNA strand-loss /
+            erasure model matching wet lab). If False, flip in either direction.
         """
         _, data_bit, segment_count = self._find_optimum_index_bits(
             bits_per_string, self.parity_number
@@ -184,7 +197,9 @@ class Simulation(Origami):
                     # Inject errors
                     num_errors = random.randint(0, max_errors_per_node)
                     if num_errors > 0:
-                        received, error_positions = self._inject_errors(encoded, num_errors)
+                        received, error_positions = self._inject_errors(
+                            encoded, num_errors, erasure_only=erasure_only
+                        )
                     else:
                         received, error_positions = encoded, []
 
@@ -278,7 +293,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("--threshold_data", type=int, default=2)
     parser.add_argument("--threshold_parity", type=int, default=3)
-    parser.add_argument("--max_error_correction", type=int, default=5)
+    parser.add_argument("--max_error_correction", type=int, default=8)
     parser.add_argument("--false_positive", type=int, default=0)
     parser.add_argument(
         "-v", "--verbose", type=int, default=0,
@@ -287,6 +302,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--no_suppress", action="store_true",
         help="Show all internal print output (very verbose)",
+    )
+    parser.add_argument(
+        "--random_flip", action="store_true",
+        help="Inject errors in both directions (0→1 and 1→0). "
+             "Default is erasure-only (1→0), matching the DNA wet-lab model.",
     )
     args = parser.parse_args()
 
@@ -301,4 +321,5 @@ if __name__ == "__main__":
         maximum_number_of_error=args.max_error_correction,
         false_positive=args.false_positive,
         suppress_print=not args.no_suppress,
+        erasure_only=not args.random_flip,
     )
