@@ -23,6 +23,9 @@ def read_n_parse_args():
     parser = argparse.ArgumentParser(description="create parity mapping based on the number of parity bits.")
     parser.add_argument("-pn", "--parity_number", help="Number of parity for encoding", default=24)
     parser.add_argument("-pc", "--parity_coverage", help="Number of positions required for each parity", default=8)
+    parser.add_argument("-mo", "--max_overlap", type=int, default=2,
+                        help="Max parity bits any two data cells may share (default: 2). "
+                             "Lower values reduce cancellation when multiple errors occur.")
     args = parser.parse_args()
     return args
 
@@ -82,16 +85,48 @@ def is_valid(point, selected):
         mirror(point, 'y'),
         mirror(point, 'xy')
     ]
-    return all(m not in selected for m in mirrors) 
+    return all(m not in selected for m in mirrors)
+
+
+def _max_pairwise_overlap(full_mapping):
+    """
+    Compute the maximum parity-bit overlap between any two data cells
+    in the COMPLETE (mirrored) mapping.
+
+    Returns the maximum shared-parity count across all cell pairs.
+    """
+    orientation_cells = {(1, 0), (1, 9), (6, 0), (6, 9)}
+    # Build cell → covering-parity-bits reverse map
+    cell_to_parities = defaultdict(set)
+    for parity, cells in full_mapping.items():
+        for cell in cells:
+            if cell not in orientation_cells:
+                cell_to_parities[cell].add(parity)
+
+    data_cells = list(cell_to_parities.keys())
+    max_shared = 0
+    for i, a in enumerate(data_cells):
+        for b in data_cells[i + 1:]:
+            shared = len(cell_to_parities[a] & cell_to_parities[b])
+            if shared > max_shared:
+                max_shared = shared
+    return max_shared
+
 
 # Now pick non-mirrored points for each parity position
-def generate_seeds_4_unique(unique_parity_positions, all_except_parity, parity_coverage):
+def generate_seeds_4_unique(unique_parity_positions, all_except_parity,
+                            parity_coverage, max_overlap=2):
+    """
+    Assign `parity_coverage` data cells to each unique parity position.
+    max_overlap is passed through for the caller but is not enforced here;
+    enforcement happens after mirroring via generate_with_overlap_constraint.
+    """
     parity_to_positions = {}
 
     for parity in unique_parity_positions:
         available = all_except_parity.copy()
         selected = set()
-        
+
         while len(selected) < parity_coverage and available:
             point = random.choice(available)
             if is_valid(point, selected):
@@ -109,7 +144,7 @@ def generate_seeds_4_unique(unique_parity_positions, all_except_parity, parity_c
                     available.remove(point)
             else:
                 available.remove(point)
-        
+
         parity_to_positions[parity] = list(selected)
     return parity_to_positions
 
@@ -134,6 +169,32 @@ def generate_all(seed_of_unique_positions):
     copy_of_unique_positions.update(y_mirrors)
     copy_of_unique_positions.update(xy_mirrors)
     return copy_of_unique_positions
+
+
+def generate_with_overlap_constraint(unique_parity_positions, all_except_parity,
+                                     parity_coverage, max_overlap=2, max_retries=5000):
+    """
+    Repeatedly generate a full (mirrored) parity mapping until the actual
+    pairwise overlap between every pair of data cells is <= max_overlap.
+
+    The overlap check is done on the COMPLETE mapping (after mirroring) so
+    that cancellation introduced by mirror-symmetric assignments is caught.
+
+    Raises RuntimeError if no valid mapping is found within max_retries.
+    """
+    for attempt in range(1, max_retries + 1):
+        seeds = generate_seeds_4_unique(unique_parity_positions, all_except_parity,
+                                        parity_coverage)
+        full = generate_all(seeds)
+        actual_max = _max_pairwise_overlap(full)
+        if actual_max <= max_overlap:
+            print(f"Valid mapping found after {attempt} attempt(s)  "
+                  f"(max_pairwise_overlap={actual_max})")
+            return full
+    raise RuntimeError(
+        f"Could not find a mapping with max_overlap={max_overlap} "
+        f"in {max_retries} retries. Try relaxing the constraint."
+    )
 
 
 def create_file_name(parity_number):
@@ -161,9 +222,12 @@ def main():
     print("all_positions", all_positions)
     data_index_orientation_checksum_positions = get_except_parity(all_positions, args)
     print("data_index_orientation_checksum_positions", len(data_index_orientation_checksum_positions))
-    seeds_of_unique_positions = generate_seeds_4_unique(unique_parity_positions, data_index_orientation_checksum_positions, int(args.parity_coverage))
-    print("seed_of_unique_positions", seeds_of_unique_positions)
-    complete_parity_mapping = generate_all(seeds_of_unique_positions)
+    complete_parity_mapping = generate_with_overlap_constraint(
+        unique_parity_positions,
+        data_index_orientation_checksum_positions,
+        int(args.parity_coverage),
+        max_overlap=args.max_overlap,
+    )
     print("complete_parity_mapping", complete_parity_mapping)
     file_name = create_file_name(int(args.parity_number))
     write_in_txt(complete_parity_mapping, file_name)
