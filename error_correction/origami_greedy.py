@@ -151,19 +151,20 @@ class Origami:
 
         return matrix
 
-    def _encode(self, binary_stream, index, data_bit_per_origami, parity_number):
+    def _encode(self, binary_stream, index, data_bit_per_origami, parity_number, scheme="last_two"):
         """
         Handle the encoding. Most of the time handle xoring.
         :param binary_stream: Binary value of the data
         :param index: Index of the current matrix
         :param data_bit_per_origami: Number of bits that will be encoded in each origami
+        :param scheme: Parity-24 scheme to use (only affects parity_number=24)
         :return: Encoded matrix
         """
         # Create the initial matrix which will contain the word,index and binary bits for fixing orientation but no
         # error encoding. So the parity bits will have the initial value of -1
         self.number_of_bit_per_origami = data_bit_per_origami
         self.matrix_details, self.parity_bit_relation, self.checksum_bit_relation = \
-            self._matrix_details(data_bit_per_origami, parity_number)
+            self._matrix_details(data_bit_per_origami, parity_number, scheme)
         self.data_bit_to_parity_bit = Origami.get_data_bit_to_parity_bit(self.parity_bit_relation)
         encoded_matrix = self.create_initial_matrix_from_binary_stream(binary_stream, index)
 

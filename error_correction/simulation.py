@@ -49,9 +49,10 @@ class Simulation(Origami):
     success, decode_time_s
     """
 
-    def __init__(self, parity_number: int = 40, verbose: int = 0):
+    def __init__(self, parity_number: int = 40, scheme: str = "last_two", verbose: int = 0):
         super().__init__(verbose=verbose)
         self.parity_number = parity_number
+        self.scheme = scheme
         self.logger = get_logger(verbose, __name__)
 
     # ------------------------------------------------------------------
@@ -187,11 +188,11 @@ class Simulation(Origami):
                     if suppress_print:
                         with _suppress_stdout():
                             encoded = self._encode(
-                                node_data, node_idx, data_bit, self.parity_number
+                                node_data, node_idx, data_bit, self.parity_number, self.scheme
                             )
                     else:
                         encoded = self._encode(
-                            node_data, node_idx, data_bit, self.parity_number
+                            node_data, node_idx, data_bit, self.parity_number, self.scheme
                         )
 
                     # Inject errors
@@ -308,9 +309,15 @@ if __name__ == "__main__":
         help="Inject errors in both directions (0→1 and 1→0). "
              "Default is erasure-only (1→0), matching the DNA wet-lab model.",
     )
+    parser.add_argument(
+        "--scheme", default="last_two",
+        choices=["first_two", "last_two", "last_two_v1"],
+        help="Parity-24 mapping scheme (default: last_two). "
+             "last_two_v1 is the original pre-Dec-2026 mapping.",
+    )
     args = parser.parse_args()
 
-    sim = Simulation(parity_number=args.parity_number, verbose=args.verbose)
+    sim = Simulation(parity_number=args.parity_number, scheme=args.scheme, verbose=args.verbose)
     sim.run(
         num_trials=args.num_trials,
         bits_per_string=args.bits,
